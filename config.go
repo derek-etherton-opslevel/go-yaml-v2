@@ -3,62 +3,111 @@ package main
 import (
 	"fmt"
 
-	"gopkg.in/yaml.v2"
+	"gopkg.in/yaml.v3"
 )
 
-func LoadConfig(data []byte) (yaml.MapSlice, error) {
-	var out yaml.MapSlice
-	if err := yaml.Unmarshal(data, &out); err != nil {
+func LoadConfig(data []byte) (*yaml.Node, error) {
+	var root yaml.Node
+	if err := yaml.Unmarshal(data, &root); err != nil {
 		return nil, fmt.Errorf("unmarshal config: %w", err)
 	}
-	return out, nil
+	// The root node is a document node, we want the actual content (mapping node)
+	if len(root.Content) == 0 {
+		return &yaml.Node{Kind: yaml.MappingNode}, nil
+	}
+	return root.Content[0], nil
 }
 
-func SaveConfig(c yaml.MapSlice) ([]byte, error) {
-	return yaml.Marshal(c)
+func SaveConfig(c *yaml.Node) ([]byte, error) {
+	// Wrap the mapping node in a document node for marshaling
+	root := &yaml.Node{
+		Kind:    yaml.DocumentNode,
+		Content: []*yaml.Node{c},
+	}
+	return yaml.Marshal(root)
 }
 
-func Get(c yaml.MapSlice, key string) (interface{}, bool) {
-	for _, item := range c {
-		if k, ok := item.Key.(string); ok && k == key {
-			return item.Value, true
+func Get(c *yaml.Node, key string) (interface{}, bool) {
+	if c.Kind != yaml.MappingNode {
+		return nil, false
+	}
+	// In a mapping node, content alternates: key, value, key, value...
+	for i := 0; i < len(c.Content); i += 2 {
+		if i+1 < len(c.Content) {
+			keyNode := c.Content[i]
+			valueNode := c.Content[i+1]
+			if keyNode.Value == key {
+				// Convert the value node to a Go value
+				var v interface{}
+				if err := valueNode.Decode(&v); err == nil {
+					return v, true
+				}
+				return valueNode.Value, true
+			}
 		}
 	}
 	return nil, false
 }
 
-func Merge(base, overrides yaml.MapSlice) yaml.MapSlice {
+func Merge(base, overrides *yaml.Node) *yaml.Node {
+	if base.Kind != yaml.MappingNode || overrides.Kind != yaml.MappingNode {
+		return base
+	}
+
 	seen := make(map[string]bool)
-	var out yaml.MapSlice
-	for _, item := range base {
-		k, ok := item.Key.(string)
-		if !ok {
-			out = append(out, item)
-			continue
+	result := &yaml.Node{
+		Kind: yaml.MappingNode,
+	}
+
+	// Process base keys, replacing with override values where present
+	for i := 0; i < len(base.Content); i += 2 {
+		if i+1 >= len(base.Content) {
+			break
 		}
-		seen[k] = true
-		if v, found := getKey(overrides, k); found {
-			out = append(out, yaml.MapItem{Key: k, Value: v})
+		keyNode := base.Content[i]
+		valueNode := base.Content[i+1]
+
+		key := keyNode.Value
+		seen[key] = true
+
+		// Check if this key exists in overrides
+		if overrideValue := getKeyNode(overrides, key); overrideValue != nil {
+			result.Content = append(result.Content, keyNode, overrideValue)
 		} else {
-			out = append(out, item)
+			result.Content = append(result.Content, keyNode, valueNode)
 		}
 	}
-	for _, item := range overrides {
-		k, ok := item.Key.(string)
-		if !ok || seen[k] {
-			continue
+
+	// Add keys that only exist in overrides
+	for i := 0; i < len(overrides.Content); i += 2 {
+		if i+1 >= len(overrides.Content) {
+			break
 		}
-		seen[k] = true
-		out = append(out, item)
+		keyNode := overrides.Content[i]
+		valueNode := overrides.Content[i+1]
+
+		key := keyNode.Value
+		if !seen[key] {
+			seen[key] = true
+			result.Content = append(result.Content, keyNode, valueNode)
+		}
 	}
-	return out
+
+	return result
 }
 
-func getKey(c yaml.MapSlice, key string) (interface{}, bool) {
-	for _, item := range c {
-		if k, ok := item.Key.(string); ok && k == key {
-			return item.Value, true
+func getKeyNode(c *yaml.Node, key string) *yaml.Node {
+	if c.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i < len(c.Content); i += 2 {
+		if i+1 < len(c.Content) {
+			keyNode := c.Content[i]
+			valueNode := c.Content[i+1]
+			if keyNode.Value == key {
+				return valueNode
+			}
 		}
 	}
-	return nil, false
+	return nil
 }
