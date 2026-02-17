@@ -1,64 +1,110 @@
 package main
 
 import (
-	"fmt"
+        "fmt"
 
-	"gopkg.in/yaml.v2"
+        "gopkg.in/yaml.v3"
 )
 
-func LoadConfig(data []byte) (yaml.MapSlice, error) {
-	var out yaml.MapSlice
-	if err := yaml.Unmarshal(data, &out); err != nil {
-		return nil, fmt.Errorf("unmarshal config: %w", err)
-	}
-	return out, nil
+// MapItem is an item in a MapSlice.
+type MapItem struct {
+        Key, Value interface{}
 }
 
-func SaveConfig(c yaml.MapSlice) ([]byte, error) {
-	return yaml.Marshal(c)
+// MapSlice is an ordered collection of key-value pairs that preserves
+// the order of keys when unmarshaling and marshaling YAML.
+type MapSlice []MapItem
+
+// UnmarshalYAML implements the yaml.Unmarshaler interface for MapSlice.
+func (ms *MapSlice) UnmarshalYAML(value *yaml.Node) error {
+        if value.Kind != yaml.MappingNode {
+                return fmt.Errorf("expected mapping node, got %v", value.Kind)
+        }
+
+        *ms = make(MapSlice, 0, len(value.Content)/2)
+        for i := 0; i < len(value.Content); i += 2 {
+                var k, v interface{}
+                if err := value.Content[i].Decode(&k); err != nil {
+                        return err
+                }
+                if err := value.Content[i+1].Decode(&v); err != nil {
+                        return err
+                }
+                *ms = append(*ms, MapItem{Key: k, Value: v})
+        }
+        return nil
 }
 
-func Get(c yaml.MapSlice, key string) (interface{}, bool) {
-	for _, item := range c {
-		if k, ok := item.Key.(string); ok && k == key {
-			return item.Value, true
-		}
-	}
-	return nil, false
+// MarshalYAML implements the yaml.Marshaler interface for MapSlice.
+func (ms MapSlice) MarshalYAML() (interface{}, error) {
+        root := &yaml.Node{Kind: yaml.MappingNode}
+        for _, item := range ms {
+                k := &yaml.Node{}
+                if err := k.Encode(item.Key); err != nil {
+                        return nil, err
+                }
+                v := &yaml.Node{}
+                if err := v.Encode(item.Value); err != nil {
+                        return nil, err
+                }
+                root.Content = append(root.Content, k, v)
+        }
+        return root, nil
 }
 
-func Merge(base, overrides yaml.MapSlice) yaml.MapSlice {
-	seen := make(map[string]bool)
-	var out yaml.MapSlice
-	for _, item := range base {
-		k, ok := item.Key.(string)
-		if !ok {
-			out = append(out, item)
-			continue
-		}
-		seen[k] = true
-		if v, found := getKey(overrides, k); found {
-			out = append(out, yaml.MapItem{Key: k, Value: v})
-		} else {
-			out = append(out, item)
-		}
-	}
-	for _, item := range overrides {
-		k, ok := item.Key.(string)
-		if !ok || seen[k] {
-			continue
-		}
-		seen[k] = true
-		out = append(out, item)
-	}
-	return out
+func LoadConfig(data []byte) (MapSlice, error) {
+        var out MapSlice
+        if err := yaml.Unmarshal(data, &out); err != nil {
+                return nil, fmt.Errorf("unmarshal config: %w", err)
+        }
+        return out, nil
 }
 
-func getKey(c yaml.MapSlice, key string) (interface{}, bool) {
-	for _, item := range c {
-		if k, ok := item.Key.(string); ok && k == key {
-			return item.Value, true
-		}
-	}
-	return nil, false
+func SaveConfig(c MapSlice) ([]byte, error) {
+        return yaml.Marshal(c)
+}
+
+func Get(c MapSlice, key string) (interface{}, bool) {
+        for _, item := range c {
+                if k, ok := item.Key.(string); ok && k == key {
+                        return item.Value, true
+                }
+        }
+        return nil, false
+}
+
+func Merge(base, overrides MapSlice) MapSlice {
+        seen := make(map[string]bool)
+        var out MapSlice
+        for _, item := range base {
+                k, ok := item.Key.(string)
+                if !ok {
+                        out = append(out, item)
+                        continue
+                }
+                seen[k] = true
+                if v, found := getKey(overrides, k); found {
+                        out = append(out, MapItem{Key: k, Value: v})
+                } else {
+                        out = append(out, item)
+                }
+        }
+        for _, item := range overrides {
+                k, ok := item.Key.(string)
+                if !ok || seen[k] {
+                        continue
+                }
+                seen[k] = true
+                out = append(out, item)
+        }
+        return out
+}
+
+func getKey(c MapSlice, key string) (interface{}, bool) {
+        for _, item := range c {
+                if k, ok := item.Key.(string); ok && k == key {
+                        return item.Value, true
+                }
+        }
+        return nil, false
 }
