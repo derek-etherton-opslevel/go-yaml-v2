@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"gopkg.in/yaml.v2"
+	"gopkg.in/yaml.v3"
 )
 
 func TestLoadConfig(t *testing.T) {
@@ -21,7 +21,7 @@ func TestLoadConfig(t *testing.T) {
 }
 
 func TestSaveConfig(t *testing.T) {
-	cfg := yaml.MapSlice{
+	cfg := MapSlice{
 		{Key: "name", Value: "test"},
 		{Key: "version", Value: "2.0"},
 	}
@@ -39,7 +39,7 @@ func TestSaveConfig(t *testing.T) {
 }
 
 func TestGet(t *testing.T) {
-	cfg := yaml.MapSlice{
+	cfg := MapSlice{
 		{Key: "name", Value: "myapp"},
 		{Key: "count", Value: 42},
 	}
@@ -58,12 +58,12 @@ func TestGet(t *testing.T) {
 }
 
 func TestMerge(t *testing.T) {
-	base := yaml.MapSlice{
+	base := MapSlice{
 		{Key: "name", Value: "app"},
 		{Key: "env", Value: "dev"},
 		{Key: "replicas", Value: 1},
 	}
-	ov := yaml.MapSlice{
+	ov := MapSlice{
 		{Key: "env", Value: "prod"},
 		{Key: "replicas", Value: 5},
 	}
@@ -86,10 +86,10 @@ func TestMerge(t *testing.T) {
 }
 
 func TestMergeAddNewKeys(t *testing.T) {
-	base := yaml.MapSlice{
+	base := MapSlice{
 		{Key: "a", Value: 1},
 	}
-	ov := yaml.MapSlice{
+	ov := MapSlice{
 		{Key: "b", Value: 2},
 		{Key: "c", Value: 3},
 	}
@@ -103,9 +103,9 @@ func TestMergeAddNewKeys(t *testing.T) {
 }
 
 func TestMapItemPreservesOrder(t *testing.T) {
-	var slice yaml.MapSlice
-	slice = append(slice, yaml.MapItem{Key: "first", Value: 1})
-	slice = append(slice, yaml.MapItem{Key: "second", Value: 2})
+	var slice MapSlice
+	slice = append(slice, MapItem{Key: "first", Value: 1})
+	slice = append(slice, MapItem{Key: "second", Value: 2})
 	out, err := yaml.Marshal(slice)
 	if err != nil {
 		t.Fatal(err)
